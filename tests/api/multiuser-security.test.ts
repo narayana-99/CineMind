@@ -476,5 +476,79 @@ describe("Task 11.11.25 — P0 Multi-User Security Remediation", () => {
         "https://app.cinemind.example/auth/callback?next=%2Flibrary",
       );
     });
+
+    it("allows canonical cine-mind-theta.vercel.app and Vercel deployment hosts via platform env while rejecting untrusted hosts and spoofed forwarded headers", () => {
+      delete process.env.ALLOWED_APP_ORIGINS;
+      delete process.env.NEXT_PUBLIC_SITE_URL;
+      process.env.ENFORCE_PRODUCTION_ORIGINS = "true";
+      process.env.VERCEL = "1";
+      process.env.VERCEL_PROJECT_PRODUCTION_URL = "cine-mind-theta.vercel.app";
+      process.env.VERCEL_URL = "cine-mind-preview123.vercel.app";
+
+      // Canonical Vercel production hostname
+      expect(() =>
+        validateMutationOriginAndHost(
+          new Request("https://cine-mind-theta.vercel.app/api/recommendations", {
+            method: "POST",
+            headers: {
+              Origin: "https://cine-mind-theta.vercel.app",
+              Host: "cine-mind-theta.vercel.app",
+            },
+          }),
+        ),
+      ).not.toThrow();
+
+      // Legitimate Vercel deployment hostname
+      expect(() =>
+        validateMutationOriginAndHost(
+          new Request("https://cine-mind-preview123.vercel.app/api/events", {
+            method: "POST",
+            headers: {
+              Origin: "https://cine-mind-preview123.vercel.app",
+              Host: "cine-mind-preview123.vercel.app",
+            },
+          }),
+        ),
+      ).not.toThrow();
+
+      // Spoofed X-Forwarded-Host with untrusted Host must still be rejected without leaking secrets
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(() =>
+        validateMutationOriginAndHost(
+          new Request("https://attacker.evil/api/recommendations", {
+            method: "POST",
+            headers: {
+              Origin: "https://cine-mind-theta.vercel.app",
+              Host: "attacker.evil",
+              "X-Forwarded-Host": "cine-mind-theta.vercel.app",
+              Cookie: "sb-access-token=super-secret-cookie",
+            },
+          }),
+        ),
+      ).toThrow("Request Host header does not match allowed application host.");
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const loggedPayload = JSON.stringify(warnSpy.mock.calls[0]);
+      expect(loggedPayload).not.toContain("super-secret-cookie");
+      expect(loggedPayload).toContain("attacker.evil");
+      warnSpy.mockRestore();
+
+      // Localhost development without Vercel platform env
+      delete process.env.VERCEL;
+      delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      delete process.env.VERCEL_URL;
+      delete process.env.ENFORCE_PRODUCTION_ORIGINS;
+      expect(() =>
+        validateMutationOriginAndHost(
+          new Request("http://localhost:3000/api/recommendations", {
+            method: "POST",
+            headers: {
+              Origin: "http://localhost:3000",
+              Host: "localhost:3000",
+            },
+          }),
+        ),
+      ).not.toThrow();
+    });
   });
 });

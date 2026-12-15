@@ -26,6 +26,7 @@ export interface ServerEnvConfig {
   readonly mlArtifactsDir: string | null;
   readonly allowedAppOrigins: readonly string[];
   readonly invalidAllowedAppOrigins: readonly string[];
+  readonly vercelOrigins: readonly string[];
   readonly enforceProductionOrigins: boolean;
   readonly upstashRedisRestUrl: string | null;
   readonly upstashRedisRestToken: string | null;
@@ -136,6 +137,51 @@ function parseBooleanFlag(raw: string | undefined): boolean {
   return value === "true" || value === "1" || value === "yes";
 }
 
+function parseVercelDeploymentOrigins(): readonly string[] {
+  const isVercel = parseOptionalNonEmptyString(process.env.VERCEL);
+  if (isVercel !== "1" && isVercel?.toLowerCase() !== "true") {
+    return [];
+  }
+
+  const rawHosts = [
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_URL,
+  ];
+  const origins: string[] = [];
+  const seen = new Set<string>();
+
+  for (const rawHost of rawHosts) {
+    const trimmed = parseOptionalNonEmptyString(rawHost);
+    if (!trimmed) {
+      continue;
+    }
+
+    const candidateHost = trimmed.replace(/^https?:\/\//i, "").toLowerCase();
+    if (
+      !/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/.test(candidateHost) ||
+      candidateHost === "localhost" ||
+      candidateHost.startsWith("localhost:") ||
+      candidateHost === "127.0.0.1" ||
+      candidateHost.startsWith("127.0.0.1:")
+    ) {
+      continue;
+    }
+
+    try {
+      const parsed = new URL(`https://${candidateHost}`);
+      if (!seen.has(parsed.origin)) {
+        seen.add(parsed.origin);
+        origins.push(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed platform host strings
+    }
+  }
+
+  return origins;
+}
+
 export class ServerSecretMissingError extends Error {
   public readonly code: string;
 
@@ -167,6 +213,7 @@ export function getServerEnv(): ServerEnvConfig {
     mlArtifactsDir: parseOptionalNonEmptyString(process.env.ML_ARTIFACTS_DIR),
     allowedAppOrigins: allowedOrigins.origins,
     invalidAllowedAppOrigins: allowedOrigins.invalidEntries,
+    vercelOrigins: parseVercelDeploymentOrigins(),
     enforceProductionOrigins: parseBooleanFlag(
       process.env.ENFORCE_PRODUCTION_ORIGINS,
     ),

@@ -47,6 +47,13 @@ export function buildAllowedOriginsAndHosts(): OriginAllowlistPolicy {
   if (publicSiteConfigured && !configuredOrigins.includes(publicEnv.siteUrl)) {
     configuredOrigins.push(publicEnv.siteUrl);
   }
+  if (serverEnv.allowedAppOrigins.length === 0) {
+    for (const vercelOrigin of serverEnv.vercelOrigins) {
+      if (!configuredOrigins.includes(vercelOrigin)) {
+        configuredOrigins.push(vercelOrigin);
+      }
+    }
+  }
 
   if (configuredOrigins.length === 0) {
     if (serverEnv.enforceProductionOrigins) {
@@ -121,6 +128,13 @@ export function validateProductionOriginConfiguration(): {
   if (publicSiteConfigured && !candidateOrigins.includes(publicEnv.siteUrl)) {
     candidateOrigins.push(publicEnv.siteUrl);
   }
+  if (serverEnv.allowedAppOrigins.length === 0) {
+    for (const vercelOrigin of serverEnv.vercelOrigins) {
+      if (!candidateOrigins.includes(vercelOrigin)) {
+        candidateOrigins.push(vercelOrigin);
+      }
+    }
+  }
 
   if (candidateOrigins.length === 0) {
     issues.push(
@@ -153,9 +167,26 @@ export function validateProductionOriginConfiguration(): {
   };
 }
 
+function logRejectedOriginOrHost(
+  reason: string,
+  request: Pick<Request, "method" | "headers">,
+  allowedHosts: ReadonlySet<string>,
+): void {
+  console.warn("[cinemind:origin-guard] Rejected state-changing request", {
+    reason,
+    method: request.method,
+    host: request.headers.get("host"),
+    forwardedHost: request.headers.get("x-forwarded-host"),
+    originPresent: request.headers.has("origin"),
+    origin: request.headers.get("origin"),
+    allowedHosts: Array.from(allowedHosts),
+  });
+}
+
 function validateHostHeader(
   hostHeader: string | null,
   allowedHosts: ReadonlySet<string>,
+  request: Pick<Request, "method" | "headers">,
 ): void {
   if (hostHeader === null) {
     return;
@@ -171,6 +202,7 @@ function validateHostHeader(
     trimmed.includes("\\") ||
     !VALID_HOST_PATTERN.test(trimmed)
   ) {
+    logRejectedOriginOrHost("malformed_host", request, allowedHosts);
     throw new ApiForbiddenError(
       "Malformed Host header rejected.",
       "FORBIDDEN_HOST",
@@ -179,6 +211,7 @@ function validateHostHeader(
 
   const normalizedHost = trimmed.toLowerCase();
   if (!allowedHosts.has(normalizedHost)) {
+    logRejectedOriginOrHost("host_mismatch", request, allowedHosts);
     throw new ApiForbiddenError(
       "Request Host header does not match allowed application host.",
       "FORBIDDEN_HOST",
@@ -293,7 +326,7 @@ export function validateMutationOriginAndHost(
     buildAllowedOriginsAndHosts();
 
   // 1. Validate Host independently; X-Forwarded-Host is never consulted.
-  validateHostHeader(request.headers.get("host"), allowedHosts);
+  validateHostHeader(request.headers.get("host"), allowedHosts, request);
 
   // 2. Reject explicit cross-site Fetch Metadata if present.
   const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
@@ -309,6 +342,7 @@ export function validateMutationOriginAndHost(
   if (originHeader !== null) {
     const parsedOrigin = parseStrictOriginHeader(originHeader);
     if (!allowedOrigins.has(parsedOrigin)) {
+      logRejectedOriginOrHost("origin_mismatch", request, allowedHosts);
       throw new ApiForbiddenError(
         "Cross-origin state-changing request rejected.",
         "FORBIDDEN_ORIGIN",
