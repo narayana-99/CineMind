@@ -1,0 +1,40 @@
+# CineMind Offline ML Preparation Configuration (Example)
+# Copy to `config/prep.local.yaml` and adjust paths before running on real data.
+
+paths:
+  raw_dir: "data/raw/ml-25m"
+  interim_dir: "data/interim"
+  processed_dir: "data/processed"
+  reports_dir: "data/reports"
+  tmdb_metadata_path: null
+
+ingestion:
+  chunk_size: 250000
+
+collisions:
+  positive_rating_threshold: 3.5
+  exclude_threshold_straddling_conflicts: true
+
+splitting:
+  train_ratio: 0.80
+  val_ratio: 0.10
+  test_ratio: 0.10
+  min_user_positives: 5
+  seed: 42
+
+tokenizer:
+  version: "cinemind-tok-v1"
+  lowercase: true
+  min_token_length: 2
+  max_token_length: 48
+  remove_stop_words: true
+  stop_words_version: "en-v1"
+  extra_stop_words: []
+  ngram_range: [1, 1]
+  strip_apostrophes: true
+
+tfidf:
+  version_tag: "tfidf-prep-v1.0.0"
+  min_df: 3
+  max_df_ratio: 0.60
+  max_vocab_size: 25000

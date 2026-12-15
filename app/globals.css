@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+:root {
+  --cinemind-bg: #070a12;
+  --cinemind-surface: #0f1624;
+  --cinemind-primary: #e50914;
+  --cinemind-accent: #f59e0b;
+  --cinemind-text: #f8fafc;
+  --cinemind-muted: #94a3b8;
+}
+
+html,
+body {
+  background-color: var(--cinemind-bg);
+  color: var(--cinemind-text);
+  color-scheme: dark;
+}

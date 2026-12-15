@@ -1,0 +1,99 @@
+{
+  "description": "Cross-language golden fixtures proving Python cinemind_ml and TypeScript lib/ml tokenizer/vectorizer parity.",
+  "cases": [
+    {
+      "id": "apostrophes_punctuation_numbers",
+      "rawText": "It's Don’t-Stop! 2049, A.I. #1",
+      "config": {
+        "version": "cinemind-tok-v1",
+        "lowercase": true,
+        "minTokenLength": 2,
+        "maxTokenLength": 48,
+        "removeStopWords": true,
+        "stopWordsVersion": "en-v1",
+        "ngramRange": [1, 1],
+        "stripApostrophes": true
+      },
+      "expectedNormalized": "its dont stop 2049 a i 1",
+      "expectedTokens": ["dont", "stop", "2049"]
+    },
+    {
+      "id": "unicode_nfkc_diacritics_and_stopwords",
+      "rawText": "Café naïve résumé and the Sci-Fi Odyssey — Ｆｕｌｌ Ｍｏｖｉｅ",
+      "config": {
+        "version": "cinemind-tok-v1",
+        "lowercase": true,
+        "minTokenLength": 2,
+        "maxTokenLength": 48,
+        "removeStopWords": true,
+        "stopWordsVersion": "en-v1",
+        "ngramRange": [1, 1],
+        "stripApostrophes": true
+      },
+      "expectedNormalized": "café naïve résumé and the sci fi odyssey full movie",
+      "expectedTokens": ["café", "naïve", "résumé", "sci", "fi", "odyssey", "full", "movie"]
+    },
+    {
+      "id": "unigrams_plus_bigrams",
+      "rawText": "Neon Noir Detective Story",
+      "config": {
+        "version": "cinemind-tok-v1",
+        "lowercase": true,
+        "minTokenLength": 2,
+        "maxTokenLength": 48,
+        "removeStopWords": true,
+        "stopWordsVersion": "en-v1",
+        "ngramRange": [1, 2],
+        "stripApostrophes": true
+      },
+      "expectedNormalized": "neon noir detective story",
+      "expectedTokens": [
+        "neon",
+        "noir",
+        "detective",
+        "story",
+        "neon_noir",
+        "noir_detective",
+        "detective_story"
+      ]
+    },
+    {
+      "id": "empty_and_punctuation_only",
+      "rawText": "   ... --- !!! ???   ",
+      "config": {
+        "version": "cinemind-tok-v1",
+        "lowercase": true,
+        "minTokenLength": 2,
+        "maxTokenLength": 48,
+        "removeStopWords": true,
+        "stopWordsVersion": "en-v1",
+        "ngramRange": [1, 2],
+        "stripApostrophes": true
+      },
+      "expectedNormalized": "",
+      "expectedTokens": []
+    }
+  ],
+  "corpus": [
+    {
+      "title": "Neon Horizon",
+      "overview": "A noir detective investigates cybernetic memories in a neon city."
+    },
+    {
+      "title": "Silent Orbit",
+      "overview": "An astronaut repairs a silent station orbiting a distant planet."
+    },
+    {
+      "title": "Cybernetic Dawn",
+      "overview": "Detective units uncover a neon conspiracy at dawn."
+    }
+  ],
+  "probeQuery": "Neon detective investigates cybernetic city",
+  "expectedProbeVector": {
+    "city": 0.5174199439321682,
+    "cybernetic": 0.3935112040939724,
+    "detective": 0.3935112040939724,
+    "investigates": 0.5174199439321682,
+    "neon": 0.3935112040939724
+  }
+}
