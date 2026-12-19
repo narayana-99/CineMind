@@ -26,6 +26,7 @@ import {
   type UpdatePreferencesInput,
   useUserLibrary,
 } from "@/hooks/use-user-library";
+import { isUnreleasedTitle } from "@/lib/tmdb/release-utils";
 import type { RecommendationApiResponse } from "@/lib/api/recommendations-contract";
 import type {
   TmdbSearchApiResponse,
@@ -73,6 +74,9 @@ const SUPPORTED_LANGUAGES: readonly {
   { code: "hi", label: "Hindi" },
   { code: "te", label: "Telugu" },
   { code: "ta", label: "Tamil" },
+  { code: "ml", label: "Malayalam" },
+  { code: "kn", label: "Kannada" },
+  { code: "bn", label: "Bengali" },
   { code: "ko", label: "Korean" },
   { code: "ja", label: "Japanese" },
   { code: "es", label: "Spanish" },
@@ -1074,12 +1078,16 @@ export function DiscoveryHomeClient({
                   {heroMedia.releaseYear}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#0F1624]/90 px-2.5 py-0.5 text-amber-300">
-                <StarIcon className="h-3.5 w-3.5" />
-                {heroMedia.voteAverage > 0
-                  ? `${heroMedia.voteAverage.toFixed(1)} / 10`
-                  : "Not rated"}
-              </span>
+              {heroMedia.voteAverage > 0 ? (
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#0F1624]/90 px-2.5 py-0.5 text-amber-300">
+                  <StarIcon className="h-3.5 w-3.5" />
+                  {`${heroMedia.voteAverage.toFixed(1)} / 10`}
+                </span>
+              ) : !isUnreleasedTitle(heroMedia.releaseDate) ? (
+                <span className="inline-flex items-center gap-1 rounded-md bg-[#0F1624]/90 px-2.5 py-0.5 text-slate-400">
+                  Not rated
+                </span>
+              ) : null}
               {heroGenres.map((name) => (
                 <span
                   key={name}
@@ -1404,7 +1412,9 @@ export function DiscoveryHomeClient({
                   ? "Hybrid CF + Content"
                   : recResponse?.isColdStart
                     ? "Cold-Start Discovery"
-                    : "Hybrid ML"}
+                    : recResponse
+                      ? "Content-Based"
+                      : "Discovery Feed"}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-400 sm:text-sm">

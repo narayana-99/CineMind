@@ -36,8 +36,12 @@ export function AuthSessionBar() {
           className="flex flex-wrap items-center gap-2.5 text-sm"
         >
           {status === "loading" && (
-            <span className="rounded-full border border-slate-700 bg-[#0F1624] px-3 py-1 text-xs text-slate-300">
-              Checking session...
+            <span
+              role="status"
+              aria-label="Loading account session"
+              className="inline-flex h-7 w-24 animate-pulse items-center justify-center rounded-lg border border-slate-800 bg-[#0F1624]"
+            >
+              <span className="sr-only">Loading account session</span>
             </span>
           )}
 

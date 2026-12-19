@@ -862,8 +862,12 @@ describe("Task 11.11.7 Discovery Homepage UI & Integration", () => {
 
     expect(screen.getAllByText("Coming soon")).toHaveLength(1);
     expect(screen.queryByText("NR")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Not rated").length).toBeGreaterThanOrEqual(2);
+    // Unreleased title suppresses "Not rated"; only the unknown-date unrated title shows it
+    expect(screen.getAllByText("Not rated")).toHaveLength(1);
     expect(screen.getByText("JA")).toBeInTheDocument();
     expect(screen.getByText("KO")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Malayalam" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Kannada" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Bengali" })).toBeInTheDocument();
   });
 });

@@ -164,9 +164,9 @@ export function MediaCard({
                 <StarIcon className="h-3 w-3 text-amber-400" />
                 {ratingText}
               </span>
-            ) : (
+            ) : !isComingSoon ? (
               <span className="text-[11px] text-slate-500">Not rated</span>
-            )}
+            ) : null}
           </div>
 
           {genreNames.length > 0 && (

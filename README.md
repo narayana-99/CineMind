@@ -34,9 +34,12 @@ Global Movie and TV/Web-Series Discovery & Hybrid Recommendation Platform built 
 
 - **Catalog Separation:** TMDB provides the global movie & TV discovery catalog; MovieLens 25M is used strictly for offline BPR collaborative filtering training. Newly released or unmapped TMDB titles remain eligible via content-based TF-IDF, genre, language, and Bayesian quality scoring.
 - **Offline Training & Artifact Bundles (`ml/`):**
-  - `ml/data/artifacts/bpr-ml25m-v1.1.0/`: 64-dim PyTorch BPR item embeddings (`51,203` mapped items) + `25,000`-term TMDB-enriched TF-IDF vocabulary, SHA-256 verified at runtime by `lib/ml/artifacts.ts`.
+  - `ml/data/artifacts/bpr-ml25m-v1.1.0/`: 64-dim PyTorch BPR item embeddings (`51,203` mapped items) + `25,000`-term TMDB-enriched TF-IDF vocabulary (`manifest.json`, `item_index.json`, `item_factors.bin`, `tfidf_vocab.json`), SHA-256 verified at runtime by `lib/ml/artifacts.ts`.
   - `ml/data/artifacts/bpr-ml25m-v1.0.0/`: Frozen baseline rollback bundle (`7,366`-term vocabulary).
-  - **Graceful Fallback:** If `ML_ARTIFACTS_DIR` is unset or an artifact fails verification, CineMind automatically degrades to content-based (`content_only_fallback`) and Bayesian cold-start (`cold_start_bayesian`) recommendations.
+  - **Production Deployment Options (do not commit to Git):**
+    - Persistent Node / Docker host: mount artifacts read-only and set `ML_ARTIFACTS_DIR=/app/ml/data/artifacts`.
+    - Serverless / Vercel: store the bundle in object storage (e.g., S3, R2, or Vercel Blob), fetch to a readable local path during startup, or omit `ML_ARTIFACTS_DIR` to serve content-based recommendations directly.
+  - **Graceful Fallback:** If `ML_ARTIFACTS_DIR` is unset or an artifact fails verification, CineMind never crashes and automatically degrades to content-based (`content_only_fallback`) and Bayesian cold-start (`cold_start_bayesian`) recommendations.
 
 ## Local Setup
 
