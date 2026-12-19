@@ -609,7 +609,7 @@ export function MediaDetailsView({
                   <StarIcon className="h-4 w-4" />
                   {details.voteAverage > 0
                     ? `${details.voteAverage.toFixed(1)} / 10`
-                    : "NR"}
+                    : "Not rated"}
                 </span>
                 <span className="text-xs text-slate-400">
                   {details.voteCount.toLocaleString()} TMDB votes

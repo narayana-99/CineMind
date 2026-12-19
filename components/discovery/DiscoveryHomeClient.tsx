@@ -122,8 +122,10 @@ function toCardItem(item: MediaItem): DiscoveryCardItem {
     mediaType: item.mediaType,
     title: item.title,
     posterPath: item.posterPath,
+    releaseDate: item.releaseDate,
     releaseYear: item.releaseYear,
     voteAverage: item.voteAverage,
+    originalLanguage: item.originalLanguage,
     genreIds: item.genreIds,
     overview: item.overview,
   };
@@ -173,8 +175,8 @@ export function DiscoveryHomeClient({
     [],
   );
   const [genreMode, setGenreMode] = useState<GenreMatchMode>("or");
-  const [languageFilter, setLanguageFilter] =
-    useState<SupportedLanguageCode>("all");
+  const [languageOverride, setLanguageOverride] =
+    useState<SupportedLanguageCode | null>(null);
   const [originCountry, setOriginCountry] = useState<string | null>(null);
   const [yearFrom, setYearFrom] = useState<number | null>(null);
   const [yearTo, setYearTo] = useState<number | null>(null);
@@ -182,10 +184,43 @@ export function DiscoveryHomeClient({
   const [sortBy, setSortBy] = useState<RecommendationSortBy>("hybrid");
   const [recPage, setRecPage] = useState(1);
   const [showAllGenres, setShowAllGenres] = useState(false);
+  const [includeTalkNewsSoap, setIncludeTalkNewsSoap] = useState(false);
+  const [unfilteredPopularTv, setUnfilteredPopularTv] = useState<
+    readonly MediaItem[] | null
+  >(null);
+  const [unfilteredTopRatedTv, setUnfilteredTopRatedTv] = useState<
+    readonly MediaItem[] | null
+  >(null);
   const [regionOverride, setRegionOverride] = useState<SupportedRegion | null>(
     null,
   );
   const region = regionOverride ?? preferences.region;
+
+  const supportedLanguageSet = useMemo(
+    () => new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.code)),
+    [],
+  );
+  const languageFilter: SupportedLanguageCode = useMemo(() => {
+    if (languageOverride !== null) {
+      return languageOverride;
+    }
+    if (preferencesLoaded && preferences.preferredLanguages.length > 0) {
+      const savedPrimary = preferences.preferredLanguages[0];
+      if (
+        savedPrimary &&
+        savedPrimary !== "all" &&
+        supportedLanguageSet.has(savedPrimary)
+      ) {
+        return savedPrimary as SupportedLanguageCode;
+      }
+    }
+    return "all";
+  }, [
+    languageOverride,
+    preferences.preferredLanguages,
+    preferencesLoaded,
+    supportedLanguageSet,
+  ]);
 
   // Genres state
   const [movieGenres, setMovieGenres] = useState<readonly GenreOption[]>(
@@ -689,8 +724,10 @@ export function DiscoveryHomeClient({
         mediaType: rec.mediaType,
         title: rec.title,
         posterPath: rec.posterPath,
+        releaseDate: rec.releaseDate,
         releaseYear: rec.releaseYear,
         voteAverage: rec.voteAverage,
+        originalLanguage: rec.originalLanguage,
         genreIds: rec.genreIds,
         overview: rec.overview,
         matchPercentage: rec.scores.matchPercentage,
@@ -1040,8 +1077,8 @@ export function DiscoveryHomeClient({
               <span className="inline-flex items-center gap-1 rounded-md bg-[#0F1624]/90 px-2.5 py-0.5 text-amber-300">
                 <StarIcon className="h-3.5 w-3.5" />
                 {heroMedia.voteAverage > 0
-                  ? heroMedia.voteAverage.toFixed(1)
-                  : "NR"}
+                  ? `${heroMedia.voteAverage.toFixed(1)} / 10`
+                  : "Not rated"}
               </span>
               {heroGenres.map((name) => (
                 <span
@@ -1413,7 +1450,7 @@ export function DiscoveryHomeClient({
               aria-label="Filter by language"
               value={languageFilter}
               onChange={(e) => {
-                setLanguageFilter(e.target.value as SupportedLanguageCode);
+                setLanguageOverride(e.target.value as SupportedLanguageCode);
                 setRecPage(1);
               }}
               className="rounded-lg border border-slate-700 bg-[#0F1624] px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
@@ -1426,15 +1463,22 @@ export function DiscoveryHomeClient({
             </select>
 
             <select
-              aria-label="Filter by country"
+              aria-label="Filter by country and region"
               value={originCountry ?? ""}
               onChange={(e) => {
-                setOriginCountry(e.target.value ? e.target.value : null);
+                const selected = e.target.value;
+                setOriginCountry(selected ? selected : null);
+                if (
+                  selected &&
+                  SUPPORTED_REGIONS.includes(selected as SupportedRegion)
+                ) {
+                  setRegionOverride(selected as SupportedRegion);
+                }
                 setRecPage(1);
               }}
               className="rounded-lg border border-slate-700 bg-[#0F1624] px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
             >
-              <option value="">All Countries</option>
+              <option value="">All Countries (Region: {region})</option>
               {ORIGIN_COUNTRIES.map((country) => (
                 <option key={country.code} value={country.code}>
                   {country.label}
@@ -1446,7 +1490,13 @@ export function DiscoveryHomeClient({
               aria-label="Filter from release year"
               value={yearFrom ?? ""}
               onChange={(e) => {
-                setYearFrom(e.target.value ? Number(e.target.value) : null);
+                const nextFrom = e.target.value ? Number(e.target.value) : null;
+                if (nextFrom !== null && yearTo !== null && nextFrom > yearTo) {
+                  setYearFrom(yearTo);
+                  setYearTo(nextFrom);
+                } else {
+                  setYearFrom(nextFrom);
+                }
                 setRecPage(1);
               }}
               className="rounded-lg border border-slate-700 bg-[#0F1624] px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
@@ -1463,13 +1513,21 @@ export function DiscoveryHomeClient({
               aria-label="Filter to release year"
               value={yearTo ?? ""}
               onChange={(e) => {
-                setYearTo(e.target.value ? Number(e.target.value) : null);
+                const nextTo = e.target.value ? Number(e.target.value) : null;
+                if (nextTo !== null && yearFrom !== null && nextTo < yearFrom) {
+                  setYearTo(yearFrom);
+                  setYearFrom(nextTo);
+                } else {
+                  setYearTo(nextTo);
+                }
                 setRecPage(1);
               }}
               className="rounded-lg border border-slate-700 bg-[#0F1624] px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
             >
               <option value="">To Year (Any)</option>
-              {YEAR_OPTIONS.map((yr) => (
+              {YEAR_OPTIONS.filter(
+                (yr) => yearFrom === null || yr >= yearFrom,
+              ).map((yr) => (
                 <option key={yr} value={yr}>
                   To {yr}
                 </option>
@@ -1488,7 +1546,7 @@ export function DiscoveryHomeClient({
               <option value="">Any Rating</option>
               {MIN_RATING_OPTIONS.map((rating) => (
                 <option key={rating} value={rating}>
-                  {rating}.0+ Stars
+                  {rating}.0+ / 10
                 </option>
               ))}
             </select>
@@ -1508,22 +1566,6 @@ export function DiscoveryHomeClient({
               <option value="newest">Sort: Newest</option>
             </select>
 
-            <select
-              aria-label="Select OTT region"
-              value={region}
-              onChange={(e) => {
-                setRegionOverride(e.target.value as SupportedRegion);
-                setRecPage(1);
-              }}
-              className="rounded-lg border border-slate-700 bg-[#0F1624] px-2.5 py-1.5 text-xs text-slate-100 focus:border-amber-400 focus:outline-none"
-            >
-              {SUPPORTED_REGIONS.map((code) => (
-                <option key={code} value={code}>
-                  Region: {code}
-                </option>
-              ))}
-            </select>
-
             <button
               type="button"
               aria-pressed={genreMode === "and"}
@@ -1540,10 +1582,48 @@ export function DiscoveryHomeClient({
               Genres: {genreMode === "and" ? "Match All (AND)" : "Match Any (OR)"}
             </button>
 
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0F1624] px-2.5 py-1.5 text-xs font-medium text-slate-200">
+              <input
+                type="checkbox"
+                checked={includeTalkNewsSoap}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setIncludeTalkNewsSoap(checked);
+                  if (
+                    checked &&
+                    envStatus.tmdbConfigured &&
+                    (!unfilteredPopularTv || !unfilteredTopRatedTv)
+                  ) {
+                    void Promise.all([
+                      fetch(
+                        `/api/tmdb/discovery/discover?mediaType=tv&sortBy=popularity.desc&region=${region}&page=1`,
+                        { cache: "no-store" },
+                      ).then((r) => (r.ok ? r.json() : null)),
+                      fetch(
+                        `/api/tmdb/discovery/discover?mediaType=tv&sortBy=vote_average.desc&region=${region}&page=1`,
+                        { cache: "no-store" },
+                      ).then((r) => (r.ok ? r.json() : null)),
+                    ])
+                      .then(([popBody, topBody]) => {
+                        if (popBody?.results) {
+                          setUnfilteredPopularTv(popBody.results as MediaItem[]);
+                        }
+                        if (topBody?.results) {
+                          setUnfilteredTopRatedTv(topBody.results as MediaItem[]);
+                        }
+                      })
+                      .catch(() => {});
+                  }
+                }}
+                className="h-3.5 w-3.5 accent-amber-400"
+              />
+              Include Talk, News &amp; Soaps (TV)
+            </label>
+
             {(mediaTypeFilter !== "all" ||
               selectedGenreIds.length > 0 ||
               genreMode !== "or" ||
-              languageFilter !== "all" ||
+              languageOverride !== null ||
               originCountry !== null ||
               yearFrom !== null ||
               yearTo !== null ||
@@ -1555,7 +1635,7 @@ export function DiscoveryHomeClient({
                   setMediaTypeFilter("all");
                   setSelectedGenreIds([]);
                   setGenreMode("or");
-                  setLanguageFilter("all");
+                  setLanguageOverride("all");
                   setOriginCountry(null);
                   setYearFrom(null);
                   setYearTo(null);
@@ -1719,7 +1799,10 @@ export function DiscoveryHomeClient({
       <MediaRowSection
         id="popular-tv"
         title="Popular TV Series"
-        items={initialCatalog.popularTv.items.map(toCardItem)}
+        items={(includeTalkNewsSoap && unfilteredPopularTv
+          ? unfilteredPopularTv
+          : initialCatalog.popularTv.items
+        ).map(toCardItem)}
         error={initialCatalog.popularTv.error}
         emptyMessage="Popular TV series are currently unavailable."
         onRetry={() => router.refresh()}
@@ -1746,7 +1829,10 @@ export function DiscoveryHomeClient({
       <MediaRowSection
         id="top-rated-tv"
         title="Top Rated TV Series"
-        items={initialCatalog.topRatedTv.items.map(toCardItem)}
+        items={(includeTalkNewsSoap && unfilteredTopRatedTv
+          ? unfilteredTopRatedTv
+          : initialCatalog.topRatedTv.items
+        ).map(toCardItem)}
         error={initialCatalog.topRatedTv.error}
         emptyMessage="Top-rated TV series are currently unavailable."
         onRetry={() => router.refresh()}

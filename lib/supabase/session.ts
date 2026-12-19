@@ -8,6 +8,26 @@ const STATIC_ASSET_EXTENSION_PATTERN =
   /\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map|woff|woff2|ttf)$/i;
 
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+const AUTH_SESSION_REFRESH_TIMEOUT_MS = 4_000;
+
+async function raceWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): Promise<{ readonly timedOut: true } | { readonly timedOut: false; readonly value: T }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ readonly timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 export function isStaticAssetPath(pathname: string): boolean {
   if (
@@ -176,8 +196,14 @@ export async function updateSupabaseSession(
   });
 
   try {
-    const { error } = await supabase.auth.getUser();
-    if (error && isRealAuthServiceFailure(error)) {
+    const authResult = await raceWithTimeout(
+      supabase.auth.getUser(),
+      AUTH_SESSION_REFRESH_TIMEOUT_MS,
+    );
+    if (
+      authResult.timedOut ||
+      (authResult.value.error && isRealAuthServiceFailure(authResult.value.error))
+    ) {
       response.headers.set("x-cinemind-auth-status", "degraded");
     }
   } catch {

@@ -9,6 +9,7 @@ import {
   CloseIcon,
   StarIcon,
 } from "@/components/ui/Icons";
+import { isUnreleasedTitle } from "@/lib/tmdb/release-utils";
 import type { MediaType } from "@/types/media";
 
 export interface DiscoveryCardItem {
@@ -16,8 +17,10 @@ export interface DiscoveryCardItem {
   readonly mediaType: MediaType;
   readonly title: string;
   readonly posterPath: string | null;
+  readonly releaseDate?: string | null;
   readonly releaseYear: number | null;
   readonly voteAverage: number | null;
+  readonly originalLanguage?: string;
   readonly genreIds?: readonly number[];
   readonly overview?: string;
   readonly matchPercentage?: number;
@@ -47,10 +50,13 @@ export function MediaCard({
 }: MediaCardProps) {
   const mediaLabel = item.mediaType === "tv" ? "TV Series" : "Movie";
   const detailHref = `/${item.mediaType}/${item.tmdbId}`;
-  const ratingText =
-    item.voteAverage !== null && item.voteAverage > 0
-      ? item.voteAverage.toFixed(1)
-      : "NR";
+  const isComingSoon = isUnreleasedTitle(item.releaseDate);
+  const hasRating = item.voteAverage !== null && item.voteAverage > 0;
+  const ratingText = hasRating ? `${item.voteAverage!.toFixed(1)} / 10` : null;
+  const languageLabel =
+    item.originalLanguage && item.originalLanguage.trim().length > 0
+      ? item.originalLanguage.trim().toUpperCase()
+      : null;
   const genreNames = (item.genreIds ?? [])
     .map((id) => genreLookup?.get(id))
     .filter((name): name is string => Boolean(name))
@@ -77,11 +83,18 @@ export function MediaCard({
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0F1624] via-[#0F1624]/40 to-transparent" />
         </Link>
 
-        {/* Top badges: media type + optional ML match fit */}
+        {/* Top badges: media type + upcoming / ML match fit */}
         <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
-          <span className="rounded-md bg-[#070A12]/85 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-slate-200 backdrop-blur-sm">
-            {mediaLabel}
-          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="rounded-md bg-[#070A12]/85 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-slate-200 backdrop-blur-sm">
+              {mediaLabel}
+            </span>
+            {isComingSoon && (
+              <span className="rounded-md border border-sky-400/40 bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 backdrop-blur-sm">
+                Coming soon
+              </span>
+            )}
+          </div>
           {typeof item.matchPercentage === "number" &&
             item.matchPercentage >= 72 &&
             item.matchPercentage <= 99 && (
@@ -137,12 +150,23 @@ export function MediaCard({
             </h3>
           </Link>
 
-          <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
-            <span>{item.releaseYear ?? "TBD"}</span>
-            <span className="inline-flex items-center gap-1 font-medium text-slate-200">
-              <StarIcon className="h-3.5 w-3.5 text-amber-400" />
-              {ratingText}
-            </span>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-xs text-slate-400">
+            <div className="flex items-center gap-1.5">
+              <span>{item.releaseYear ?? "TBD"}</span>
+              {languageLabel && (
+                <span className="rounded border border-slate-700 bg-[#070A12] px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                  {languageLabel}
+                </span>
+              )}
+            </div>
+            {ratingText ? (
+              <span className="inline-flex items-center gap-1 rounded border border-slate-800 bg-[#070A12] px-1.5 py-0.5 font-medium text-slate-200">
+                <StarIcon className="h-3 w-3 text-amber-400" />
+                {ratingText}
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-500">Not rated</span>
+            )}
           </div>
 
           {genreNames.length > 0 && (

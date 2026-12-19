@@ -1,6 +1,8 @@
 import "server-only";
 
 import { z } from "zod";
+import { computeBayesianQualitySignal } from "@/lib/ml/scoring";
+import { isUnreleasedTitle } from "@/lib/tmdb/release-utils";
 import {
   assertPositiveIntId,
   tmdbFetch,
@@ -30,6 +32,15 @@ import type {
 const CATALOG_REVALIDATE_SECONDS = 3_600;
 const MAX_TMDB_PAGE = 500;
 const DETAILS_LANGUAGE_PATTERN = /^[a-z]{2}(?:-[A-Z]{2})?$/;
+export const EXCLUDED_TV_GENRE_IDS: ReadonlySet<number> = new Set([
+  10763, // News
+  10766, // Soap
+  10767, // Talk
+]);
+
+export interface TvCatalogFilterOptions {
+  readonly includeTalkNewsSoap?: boolean;
+}
 
 export interface TmdbDetailsOptions {
   readonly language?: string;
@@ -219,11 +230,17 @@ export async function getPopularMovies(
 ): Promise<PaginatedMediaResult<MediaItem>> {
   const validPage = assertValidPage(page);
   const validRegion = region ? assertValidRegion(region) : undefined;
-  return fetchMovieList(
+  const pageResult = await fetchMovieList(
     "/movie/popular",
     { page: validPage, region: validRegion },
     ["tmdb:movie:popular"],
   );
+  return {
+    ...pageResult,
+    results: pageResult.results.filter(
+      (item) => !isUnreleasedTitle(item.releaseDate),
+    ),
+  };
 }
 
 export async function getTrendingMovies(
@@ -239,17 +256,37 @@ export async function getTrendingMovies(
   );
 }
 
+function sortByBayesianQuality(items: readonly MediaItem[]): MediaItem[] {
+  return [...items].sort((a, b) => {
+    const scoreDiff =
+      computeBayesianQualitySignal(b.voteAverage, b.voteCount) -
+      computeBayesianQualitySignal(a.voteAverage, a.voteCount);
+    if (Math.abs(scoreDiff) > 1e-12) {
+      return scoreDiff;
+    }
+    return (
+      b.voteCount - a.voteCount ||
+      b.popularity - a.popularity ||
+      a.tmdbId - b.tmdbId
+    );
+  });
+}
+
 export async function getTopRatedMovies(
   page = 1,
   region?: SupportedRegion,
 ): Promise<PaginatedMediaResult<MediaItem>> {
   const validPage = assertValidPage(page);
   const validRegion = region ? assertValidRegion(region) : undefined;
-  return fetchMovieList(
+  const pageResult = await fetchMovieList(
     "/movie/top_rated",
     { page: validPage, region: validRegion },
     ["tmdb:movie:top_rated"],
   );
+  return {
+    ...pageResult,
+    results: sortByBayesianQuality(pageResult.results),
+  };
 }
 
 export async function getUpcomingMovies(
@@ -360,11 +397,33 @@ export async function getMovieRecommendations(
 // TV Catalog Endpoints
 // ------------------------------------------------------------------------------
 
+function filterExcludedTvGenres(
+  items: readonly MediaItem[],
+  includeTalkNewsSoap = false,
+): MediaItem[] {
+  if (includeTalkNewsSoap) {
+    return [...items];
+  }
+  return items.filter(
+    (item) => !item.genreIds.some((id) => EXCLUDED_TV_GENRE_IDS.has(id)),
+  );
+}
+
 export async function getPopularTv(
   page = 1,
+  options: TvCatalogFilterOptions = {},
 ): Promise<PaginatedMediaResult<MediaItem>> {
   const validPage = assertValidPage(page);
-  return fetchTvList("/tv/popular", { page: validPage }, ["tmdb:tv:popular"]);
+  const pageResult = await fetchTvList("/tv/popular", { page: validPage }, [
+    "tmdb:tv:popular",
+  ]);
+  const released = pageResult.results.filter(
+    (item) => !isUnreleasedTitle(item.releaseDate),
+  );
+  return {
+    ...pageResult,
+    results: filterExcludedTvGenres(released, options.includeTalkNewsSoap),
+  };
 }
 
 export async function getTrendingTv(
@@ -382,11 +441,18 @@ export async function getTrendingTv(
 
 export async function getTopRatedTv(
   page = 1,
+  options: TvCatalogFilterOptions = {},
 ): Promise<PaginatedMediaResult<MediaItem>> {
   const validPage = assertValidPage(page);
-  return fetchTvList("/tv/top_rated", { page: validPage }, [
+  const pageResult = await fetchTvList("/tv/top_rated", { page: validPage }, [
     "tmdb:tv:top_rated",
   ]);
+  return {
+    ...pageResult,
+    results: sortByBayesianQuality(
+      filterExcludedTvGenres(pageResult.results, options.includeTalkNewsSoap),
+    ),
+  };
 }
 
 export async function getAiringTodayTv(

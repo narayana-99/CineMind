@@ -44,6 +44,34 @@ export interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const AUTH_SESSION_CHECK_TIMEOUT_MS = 5_000;
+
+async function getUserWithTimeout(
+  client: CineMindBrowserClient,
+  timeoutMs = AUTH_SESSION_CHECK_TIMEOUT_MS,
+): Promise<
+  | { readonly timedOut: true }
+  | {
+      readonly timedOut: false;
+      readonly result: Awaited<ReturnType<CineMindBrowserClient["auth"]["getUser"]>>;
+    }
+> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      client.auth
+        .getUser()
+        .then((result) => ({ timedOut: false as const, result })),
+      new Promise<{ readonly timedOut: true }>((resolve) => {
+        timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 export interface AuthProviderProps {
   readonly children: ReactNode;
@@ -62,6 +90,7 @@ export function AuthProvider({
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const previousVerifiedUserIdRef = useRef<string | null>(null);
+  const authEpochRef = useRef(0);
   const resolveQueueRef = useRef<Promise<VerifiedAuthUser | null>>(
     Promise.resolve(null),
   );
@@ -74,9 +103,17 @@ export function AuthProvider({
   }, [supabaseClient]);
 
   const verifyAndSyncSession = useCallback(async (): Promise<VerifiedAuthUser | null> => {
+    const requestEpoch = ++authEpochRef.current;
     const task = resolveQueueRef.current.then(async () => {
+      if (authEpochRef.current !== requestEpoch) {
+        return null;
+      }
+
       const client = resolveClient();
       if (!client) {
+        if (authEpochRef.current !== requestEpoch) {
+          return null;
+        }
         previousVerifiedUserIdRef.current = null;
         setUser(null);
         setSyncResult(null);
@@ -86,7 +123,23 @@ export function AuthProvider({
       }
 
       try {
-        const { data, error } = await client.auth.getUser();
+        const authAttempt = await getUserWithTimeout(client);
+        if (authEpochRef.current !== requestEpoch) {
+          return null;
+        }
+
+        if (authAttempt.timedOut) {
+          previousVerifiedUserIdRef.current = null;
+          setUser(null);
+          setSyncResult(null);
+          setAuthError(
+            "Authentication check timed out. Continuing in Guest Mode.",
+          );
+          setStatus("guest");
+          return null;
+        }
+
+        const { data, error } = authAttempt.result;
         if (error) {
           if (isRealAuthServiceFailure(error)) {
             setAuthError(
@@ -133,6 +186,9 @@ export function AuthProvider({
             previousUserId: null,
             nextUserId: verifiedUser.id,
           });
+          if (authEpochRef.current !== requestEpoch) {
+            return null;
+          }
           if (transitionSync) {
             setSyncResult(transitionSync);
           }
@@ -140,6 +196,9 @@ export function AuthProvider({
 
         return verifiedUser;
       } catch {
+        if (authEpochRef.current !== requestEpoch) {
+          return null;
+        }
         setAuthError(
           "Authentication verification failed unexpectedly. Guest Mode remains available.",
         );
@@ -170,6 +229,7 @@ export function AuthProvider({
         return;
       }
       if (event === "SIGNED_OUT") {
+        authEpochRef.current += 1;
         previousVerifiedUserIdRef.current = null;
         setUser(null);
         setSyncResult(null);
@@ -194,6 +254,7 @@ export function AuthProvider({
   }, [resolveClient, verifyAndSyncSession]);
 
   const signOut = useCallback(async (): Promise<boolean> => {
+    authEpochRef.current += 1;
     setIsSigningOut(true);
     setAuthError(null);
 

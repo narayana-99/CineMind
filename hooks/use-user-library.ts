@@ -327,6 +327,29 @@ function mapCloudProfilePreferences(raw: unknown): UserPreferences {
   };
 }
 
+const CLOUD_LIBRARY_FETCH_TIMEOUT_MS = 8_000;
+
+async function fetchWithBoundedTimeout(
+  fetchFn: FetchLike,
+  input: string,
+  init: RequestInit,
+  timeoutMs = CLOUD_LIBRARY_FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  if (init.signal) {
+    return fetchFn(input, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchFn(input, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchPaginatedCloudCollection<T extends MediaItemKey>(
   fetchFn: FetchLike,
   endpoint: "/api/library/watchlist" | "/api/library/seen",
@@ -344,7 +367,8 @@ async function fetchPaginatedCloudCollection<T extends MediaItemKey>(
   let page = 1;
 
   while (page <= maxPages) {
-    const res = await fetchFn(
+    const res = await fetchWithBoundedTimeout(
+      fetchFn,
       `${endpoint}?page=${page}&pageSize=${pageSize}`,
       {
         method: "GET",
@@ -498,7 +522,7 @@ export function useUserLibrary(
   }, [commitPreferences, commitSeenHistory, commitWatchlist, effectiveStorage]);
 
   const fetchCloudProfilePreferences = useCallback(async (): Promise<UserPreferences> => {
-    const res = await fetchFn("/api/library/profile", {
+    const res = await fetchWithBoundedTimeout(fetchFn, "/api/library/profile", {
       method: "GET",
       cache: "no-store",
     });

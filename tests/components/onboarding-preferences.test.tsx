@@ -468,7 +468,9 @@ describe("Task 11.11.9 User Onboarding & Taste Preferences (Zero-Schema-Change M
         readGuestLibrarySnapshot().envelope.data.prefs.preferredLanguages,
       ).toEqual(["ko"]);
     });
-    expect(screen.getByLabelText("Select OTT region")).toHaveValue("KR");
+    expect(screen.getByLabelText("Filter by country and region")).toContainHTML(
+      "Region: KR",
+    );
   });
 
   it("supports authenticated onboarding via GET/PATCH /api/library/profile, suppresses repeat prompt once completed, and handles PATCH failures safely", async () => {

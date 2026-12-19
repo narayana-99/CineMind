@@ -1,5 +1,9 @@
+import { createElement } from "react";
+import { act, render, screen } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthProvider, useAuth } from "@/components/auth/AuthProvider";
+import type { CineMindBrowserClient } from "@/lib/supabase/client";
 import {
   applySessionStateToRedirect,
   sanitizeInternalRedirectPath,
@@ -7,6 +11,13 @@ import {
 } from "@/lib/supabase/session";
 
 const mockCreateServerClient = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
 
 vi.mock("@supabase/ssr", async () => {
   const actual = await vi.importActual<typeof import("@supabase/ssr")>(
@@ -146,5 +157,64 @@ describe("Task 11.7 Session Lifecycle & Proxy Hardening", () => {
     expect(sanitizeInternalRedirectPath("/discover?sort=top#grid")).toBe(
       "/discover?sort=top#grid",
     );
+  });
+
+  it("times out hung session refresh in updateSupabaseSession and falls back AuthProvider cleanly to guest mode", async () => {
+    vi.useFakeTimers();
+    try {
+      mockCreateServerClient.mockImplementation(() => ({
+        auth: {
+          getUser: vi.fn(() => new Promise(() => {})),
+        },
+      }));
+
+      const refreshPromise = updateSupabaseSession(
+        new NextRequest("http://localhost:3000/discover"),
+      );
+      await vi.advanceTimersByTimeAsync(4_500);
+      const degradedRes = await refreshPromise;
+      expect(degradedRes.status).toBe(200);
+      expect(degradedRes.headers.get("x-cinemind-auth-status")).toBe("degraded");
+
+      function StatusProbe() {
+        const { status, authError } = useAuth();
+        return createElement(
+          "div",
+          null,
+          createElement("span", { "data-testid": "auth-status" }, status),
+          createElement("span", { "data-testid": "auth-error" }, authError ?? ""),
+        );
+      }
+
+      const hungClient = {
+        auth: {
+          getUser: vi.fn(() => new Promise(() => {})),
+          onAuthStateChange: vi.fn(() => ({
+            data: { subscription: { unsubscribe: vi.fn() } },
+          })),
+        },
+      } as unknown as CineMindBrowserClient;
+
+      render(
+        createElement(
+          AuthProvider,
+          { supabaseClient: hungClient } as React.ComponentProps<
+            typeof AuthProvider
+          >,
+          createElement(StatusProbe),
+        ),
+      );
+
+      expect(screen.getByTestId("auth-status").textContent).toBe("loading");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_500);
+      });
+      expect(screen.getByTestId("auth-status").textContent).toBe("guest");
+      expect(screen.getByTestId("auth-error").textContent).toContain(
+        "Guest Mode",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

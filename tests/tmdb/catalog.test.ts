@@ -307,7 +307,6 @@ describe("Phase 3.2.2 TMDB Movie & TV Catalog Endpoints", () => {
       await getSimilarTv(1396, 1);
       await getTvRecommendations(1396, 1);
       const tvDetails = await getTvDetails(1396, "US");
-
       expect(tvDetails.directorsAndCreators).toEqual(["Vince Gilligan"]);
       expect(tvDetails.numberOfSeasons).toBe(5);
       expect(tvDetails.watchProviders.stream).toEqual([]);
@@ -320,6 +319,146 @@ describe("Phase 3.2.2 TMDB Movie & TV Catalog Endpoints", () => {
       expect(calledUrls[4]).toContain("/tv/on_the_air?page=1");
       expect(calledUrls[5]).toContain("/tv/1396/similar?page=1");
       expect(calledUrls[6]).toContain("/tv/1396/recommendations?page=1");
+    });
+
+    it("ranks top-rated movies and TV using Bayesian quality shrinkage so low-vote outliers cannot outrank established titles", async () => {
+      mockFetch.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/movie/top_rated")) {
+          return jsonResponse({
+            page: 1,
+            total_pages: 1,
+            total_results: 2,
+            results: [
+              makeMovieRaw({
+                id: 1,
+                title: "Low Vote 10.0 Outlier",
+                vote_average: 10.0,
+                vote_count: 2,
+                popularity: 20,
+              }),
+              makeMovieRaw({
+                id: 2,
+                title: "Established Masterpiece",
+                vote_average: 8.7,
+                vote_count: 15_000,
+                popularity: 95,
+              }),
+            ],
+          });
+        }
+        return jsonResponse({
+          page: 1,
+          total_pages: 1,
+          total_results: 2,
+          results: [
+            makeTvRaw({
+              id: 10,
+              name: "Low Vote TV Outlier",
+              vote_average: 9.9,
+              vote_count: 3,
+              popularity: 10,
+            }),
+            makeTvRaw({
+              id: 20,
+              name: "Acclaimed Series",
+              vote_average: 8.8,
+              vote_count: 12_000,
+              popularity: 110,
+            }),
+          ],
+        });
+      });
+
+      const topMovies = await getTopRatedMovies(1, "US");
+      expect(topMovies.results.map((m) => m.title)).toEqual([
+        "Established Masterpiece",
+        "Low Vote 10.0 Outlier",
+      ]);
+
+      const topTv = await getTopRatedTv(1);
+      expect(topTv.results.map((t) => t.title)).toEqual([
+        "Acclaimed Series",
+        "Low Vote TV Outlier",
+      ]);
+    });
+
+    it("excludes Talk/News/Soap TV by default, supports includeTalkNewsSoap, and excludes unreleased titles from Popular lists without dropping unknown dates", async () => {
+      mockFetch.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/movie/popular")) {
+          return jsonResponse({
+            page: 1,
+            total_pages: 1,
+            total_results: 3,
+            results: [
+              makeMovieRaw({
+                id: 101,
+                title: "Released Popular Movie",
+                release_date: "2024-05-01",
+              }),
+              makeMovieRaw({
+                id: 102,
+                title: "Future Unreleased Movie",
+                release_date: "2099-12-01",
+              }),
+              makeMovieRaw({
+                id: 103,
+                title: "Unknown Date Movie",
+                release_date: "",
+              }),
+            ],
+          });
+        }
+        return jsonResponse({
+          page: 1,
+          total_pages: 1,
+          total_results: 3,
+          results: [
+            makeTvRaw({
+              id: 201,
+              name: "Prestige Drama",
+              genre_ids: [18],
+              first_air_date: "2023-03-10",
+            }),
+            makeTvRaw({
+              id: 202,
+              name: "Late Night Talk Show",
+              genre_ids: [10767],
+              first_air_date: "2020-01-01",
+            }),
+            makeTvRaw({
+              id: 203,
+              name: "Upcoming TV Series",
+              genre_ids: [10765],
+              first_air_date: "2099-07-01",
+            }),
+          ],
+        });
+      });
+
+      const popMovies = await getPopularMovies(1, "US");
+      expect(popMovies.results.map((m) => m.title)).toEqual([
+        "Released Popular Movie",
+        "Unknown Date Movie",
+      ]);
+
+      const popTvDefault = await getPopularTv(1);
+      expect(popTvDefault.results.map((t) => t.title)).toEqual([
+        "Prestige Drama",
+      ]);
+
+      const popTvWithTalk = await getPopularTv(1, { includeTalkNewsSoap: true });
+      expect(popTvWithTalk.results.map((t) => t.title)).toEqual([
+        "Prestige Drama",
+        "Late Night Talk Show",
+      ]);
+
+      const topTvDefault = await getTopRatedTv(1);
+      expect(topTvDefault.results.map((t) => t.tmdbId)).not.toContain(202);
+
+      const topTvWithTalk = await getTopRatedTv(1, { includeTalkNewsSoap: true });
+      expect(topTvWithTalk.results.map((t) => t.tmdbId)).toContain(202);
     });
   });
 

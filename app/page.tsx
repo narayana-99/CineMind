@@ -54,19 +54,22 @@ function interleaveMediaLists(
   return combined;
 }
 
-function resolveCatalogRow(
+function excludeDisplayedMedia(
   settled: PromiseSettledResult<PaginatedMediaResult<MediaItem>>,
+  excludedCompositeKeys: ReadonlySet<string>,
   fallbackMessage: string,
 ): InitialCatalogRow {
-  if (settled.status === "fulfilled") {
+  if (settled.status !== "fulfilled") {
     return {
-      items: settled.value.results,
-      error: null,
+      items: [],
+      error: fallbackMessage,
     };
   }
   return {
-    items: [],
-    error: fallbackMessage,
+    items: settled.value.results.filter(
+      (item) => !excludedCompositeKeys.has(`${item.mediaType}:${item.tmdbId}`),
+    ),
+    error: null,
   };
 }
 
@@ -118,25 +121,56 @@ async function loadInitialCatalog(): Promise<DiscoveryInitialCatalog> {
       ? "Unable to load genre filters right now."
       : null;
 
+  const displayedHeroAndTrendingKeys = new Set<string>(
+    trendingItems.map((item) => `${item.mediaType}:${item.tmdbId}`),
+  );
+  // Hero falls back to first popular/top-rated movie if trending is empty
+  if (trendingItems.length === 0) {
+    const heroFallback =
+      (popularMoviesRes.status === "fulfilled"
+        ? popularMoviesRes.value.results[0]
+        : undefined) ??
+      (topRatedMoviesRes.status === "fulfilled"
+        ? topRatedMoviesRes.value.results[0]
+        : undefined);
+    if (heroFallback) {
+      displayedHeroAndTrendingKeys.add(
+        `${heroFallback.mediaType}:${heroFallback.tmdbId}`,
+      );
+    }
+  }
+
+  const popularMoviesRow = excludeDisplayedMedia(
+    popularMoviesRes,
+    displayedHeroAndTrendingKeys,
+    "Unable to load popular movies right now.",
+  );
+  const popularTvRow = excludeDisplayedMedia(
+    popularTvRes,
+    displayedHeroAndTrendingKeys,
+    "Unable to load popular TV series right now.",
+  );
+
+  const topRatedExcludedKeys = new Set<string>(displayedHeroAndTrendingKeys);
+  for (const item of [...popularMoviesRow.items, ...popularTvRow.items]) {
+    topRatedExcludedKeys.add(`${item.mediaType}:${item.tmdbId}`);
+  }
+
   return {
     trending: {
       items: trendingItems,
       error: trendingError,
     },
-    popularMovies: resolveCatalogRow(
-      popularMoviesRes,
-      "Unable to load popular movies right now.",
-    ),
-    popularTv: resolveCatalogRow(
-      popularTvRes,
-      "Unable to load popular TV series right now.",
-    ),
-    topRatedMovies: resolveCatalogRow(
+    popularMovies: popularMoviesRow,
+    popularTv: popularTvRow,
+    topRatedMovies: excludeDisplayedMedia(
       topRatedMoviesRes,
+      topRatedExcludedKeys,
       "Unable to load top-rated movies right now.",
     ),
-    topRatedTv: resolveCatalogRow(
+    topRatedTv: excludeDisplayedMedia(
       topRatedTvRes,
+      topRatedExcludedKeys,
       "Unable to load top-rated TV series right now.",
     ),
     movieGenres,

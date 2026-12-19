@@ -763,7 +763,7 @@ describe("Task 11.11.7 Discovery Homepage UI & Integration", () => {
       expect(screen.getByText("Global Page 1 Pick")).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText("Filter by country"), {
+    fireEvent.change(screen.getByLabelText("Filter by country and region"), {
       target: { value: "IN" },
     });
     fireEvent.change(screen.getByLabelText("Filter by minimum rating"), {
@@ -801,5 +801,69 @@ describe("Task 11.11.7 Discovery Homepage UI & Integration", () => {
       expect(screen.getByText("RRR Page 2")).toBeInTheDocument();
       expect(searchUrls.some((url) => url.includes("page=2"))).toBe(true);
     });
+
+    // Year range swap guard & /10 rating labels
+    expect(screen.getByRole("option", { name: "7.0+ / 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Stars/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Filter to release year"), {
+      target: { value: "2020" },
+    });
+    fireEvent.change(screen.getByLabelText("Filter from release year"), {
+      target: { value: "2024" },
+    });
+    expect(screen.getByLabelText("Filter from release year")).toHaveValue("2020");
+    expect(screen.getByLabelText("Filter to release year")).toHaveValue("2024");
+  });
+
+  it("displays Coming soon only for future valid dates, hides NR with Not rated, and shows card language", async () => {
+    global.fetch = vi.fn(async () =>
+      jsonResponse({
+        viewerMode: "guest",
+        collaborativeActive: false,
+        isColdStart: true,
+        coldStartScenario: "no_history_no_prefs",
+        modelVersionTag: null,
+        spotlight: null,
+        recommendations: [],
+        totalCandidatesEvaluated: 0,
+        excludedSeenCount: 0,
+        pagination: { page: 1, pageSize: 12, totalItems: 0, totalPages: 0 },
+      }),
+    ) as typeof fetch;
+
+    const catalog = makeInitialCatalog({
+      trending: {
+        items: [
+          makeMedia(701, "movie", {
+            title: "Future Release Film",
+            releaseDate: "2099-06-15",
+            releaseYear: 2099,
+            voteAverage: 0,
+            originalLanguage: "ja",
+          }),
+          makeMedia(702, "tv", {
+            title: "Unknown Date Series",
+            releaseDate: null,
+            releaseYear: null,
+            voteAverage: 0,
+            originalLanguage: "ko",
+          }),
+        ],
+        error: null,
+      },
+    });
+
+    render(
+      <AuthProvider>
+        <DiscoveryHomeClient envStatus={CONFIGURED_ENV} initialCatalog={catalog} />
+      </AuthProvider>,
+    );
+
+    expect(screen.getAllByText("Coming soon")).toHaveLength(1);
+    expect(screen.queryByText("NR")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Not rated").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("JA")).toBeInTheDocument();
+    expect(screen.getByText("KO")).toBeInTheDocument();
   });
 });
